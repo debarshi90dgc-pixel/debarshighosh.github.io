@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#28533f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PyGrain">
+<meta name="description" content="PyGrain Field 1.3 on the phone: measure pebble a and b axes and grain-size statistics from a photo, offline.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="app.css">
+<title>PyGrain Mobile</title>
+<meta name="claude:search" content="A phone version of the PyGrain Field 1.3 desktop app for measuring river pebbles from a photo. Open or take a photo, set the scale with a ruler, a sheet of known size, a saved camera setup or a typed px/mm, and every pebble is outlined, numbered and measured (a, b, Deq, b/a). Remove wrong outlines, add missed pebbles, type calliper values to check bias and error, test calibration profiles across sites, measure a batch of photos, and export an Excel workbook with live formulas, the numbered stamp image, a CSV and a session file. Also called a grain-size or photosieving tool for geography and geology students.">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true">◍</span> PyGrain <small>Field 1.3 · mobile</small></div>
+  <div class="status" id="status" aria-live="polite">Open a photo to start.</div>
+</header>
+
+<main id="main">
+  <section id="viewerWrap" class="viewer">
+    <canvas id="viewer" aria-label="Photo"></canvas>
+    <div class="vempty" id="vEmpty">No photo yet.<br><span>Tap <b>Take photo</b> or <b>Choose photo</b> below.</span></div>
+    <div class="zoom">
+      <button id="zIn" aria-label="Zoom in">+</button>
+      <button id="zOut" aria-label="Zoom out">−</button>
+      <button id="zFit" aria-label="Fit the photo">⤢</button>
+    </div>
+    <div class="vbar">
+      <label class="chk"><input type="checkbox" id="showNumbers" checked> Numbers</label>
+      <span id="vHint"></span>
+    </div>
+  </section>
+
+  <section class="panel" id="panel">
+    <!-- ======================================================== 1 Photo & scale -->
+    <div class="tab on" id="tab-setup">
+      <div class="row2">
+        <label class="btn big primary file"><input type="file" id="takePhoto" accept="image/*" capture="environment"> Take photo</label>
+        <label class="btn big file"><input type="file" id="choosePhoto" accept="image/*"> Choose photo</label>
+      </div>
+      <div class="muted small" id="photoLbl">No photo</div>
+      <label class="btn small file ghost"><input type="file" id="openSession" accept=".json,application/json"> Open saved session…</label>
+
+      <div class="grid2">
+        <label>Site / sample<input type="text" id="site" autocomplete="off" placeholder="e.g. Chel site 3"></label>
+        <label>Notes<input type="text" id="notes" autocomplete="off"></label>
+      </div>
+
+      <h3>Surface in the photo</h3>
+      <div class="radios" id="surfaceRadios">
+        <label><input type="radio" name="surface" value="board" checked> Pebbles on a sheet / board</label>
+        <label><input type="radio" name="surface" value="bar"> Separated pebbles on sand or a bar (little overlap)</label>
+        <label><input type="radio" name="surface" value="field"> Packed pebble bed (experimental)</label>
+      </div>
+      <label class="inline">Pebbles are
+        <select id="dark">
+          <option value="auto">auto</option>
+          <option value="darker">darker than background</option>
+          <option value="lighter">brighter than background</option>
+        </select>
+      </label>
+
+      <h3>Scale</h3>
+      <div class="seg" id="scaleKinds">
+        <button data-k="ruler" class="on">Ruler</button>
+        <button data-k="sheet">Sheet</button>
+        <button data-k="setup">Saved setup</button>
+        <button data-k="known">Type px/mm</button>
+      </div>
+      <div class="sbox" id="sb-ruler">
+        <p class="muted">Tap the two ends of a known length on the ruler in the photo (zoom in for accuracy).</p>
+        <div class="grid3">
+          <label>Length (mm)<input type="number" id="rulerMm" value="300" inputmode="decimal" min="1" step="any"></label>
+          <button class="btn" id="clearRuler">Clear points</button>
+          <div class="muted small" id="rulerInfo">Points: 0 of 2</div>
+        </div>
+        <label class="chk"><input type="checkbox" id="rulerTicks"> Refine from 1 mm ticks (points along the tick edge)</label>
+      </div>
+      <div class="sbox hidden" id="sb-sheet">
+        <label class="inline">Sheet
+          <select id="paper">
+            <option value="chart_22x28in">Chart paper 22 × 28 in (711 × 559 mm)</option>
+            <option value="A2">A2 (594 × 420 mm)</option>
+            <option value="A3">A3 (420 × 297 mm)</option>
+            <option value="A4">A4 (297 × 210 mm)</option>
+            <option value="letter">Letter (279 × 216 mm)</option>
+          </select>
+        </label>
+        <p class="muted">At least one whole side of the sheet must be in the photo.</p>
+        <label class="chk"><input type="checkbox" id="allowCut"> Allow a sheet cut on all sides (px/mm is then a lower bound)</label>
+      </div>
+      <div class="sbox hidden" id="sb-setup">
+        <div class="grid3">
+          <select id="setupSel"></select>
+          <button class="btn" id="delSetup">Delete</button>
+        </div>
+        <p class="muted">Same camera, same height, same zoom → same px/mm.</p>
+      </div>
+      <div class="sbox hidden" id="sb-known">
+        <label class="inline">px per mm<input type="number" id="knownPx" inputmode="decimal" step="any" min="0"></label>
+        <p class="muted">Pixels per millimetre of the photo as it was taken (full size).</p>
+      </div>
+      <details class="sub">
+        <summary>Save the current scale as a camera setup</summary>
+        <div class="grid3">
+          <input type="text" id="setupName" placeholder="name, e.g. monopod 1.2 m">
+          <button class="btn" id="saveSetup">Save</button>
+        </div>
+        <p class="muted small">Measure a photo first; its scale is saved.</p>
+      </details>
+
+      <details class="sub" id="optBox">
+        <summary>Options</summary>
+        <div class="grid2">
+          <label>Smallest pebble kept, b (mm)<input type="number" id="minB" value="4" inputmode="decimal" step="any" min="0"></label>
+          <label>Hole filling, px (auto ≈ 4 mm)<input type="text" id="closePx" value="auto" autocomplete="off"></label>
+        </div>
+        <label class="chk"><input type="checkbox" id="numberOrder" checked> Number pebbles in reading order (rows, left → right)</label>
+      </details>
+
+      <button class="btn big primary run" id="runBtn" disabled>
+        <span class="lbl">▶ Measure pebbles</span>
+        <span class="prog"><span class="bar" id="runBar"></span></span>
+      </button>
+      <div class="muted small" id="runMsg"></div>
+    </div>
+
+    <!-- ======================================================== 2 Results -->
+    <div class="tab" id="tab-results">
+      <div class="cards" id="summary"><p class="muted">No measurement yet.</p></div>
+      <canvas id="gsd" class="plot" height="170"></canvas>
+      <div class="toolbar">
+        <button class="btn small" id="delSel">✖ Delete</button>
+        <button class="btn small" id="restSel">↺ Restore</button>
+        <button class="btn small" id="undoBtn">Undo</button>
+        <button class="btn small accent" id="addBtn">+ Add missed pebble</button>
+        <label class="chk small"><input type="checkbox" id="hideRemoved"> Hide deleted</label>
+      </div>
+      <p class="muted small">Tap a pebble on the photo to delete a wrong outline (tap again to restore), or select rows below. Deleted pebbles are left out of results and Excel.</p>
+      <div class="tablewrap"><table class="grid" id="tbl"><thead><tr>
+        <th data-k="id">No.</th><th data-k="a">a</th><th data-k="b">b</th><th data-k="deq">Deq</th><th data-k="ba">b/a</th><th data-k="ca">a cal.</th><th data-k="cb">b cal.</th><th data-k="src"></th>
+      </tr></thead><tbody></tbody></table></div>
+      <h3>Export</h3>
+      <button class="btn big primary" id="expAll">Export Excel + stamp + CSV + session</button>
+      <div class="row2 wrap">
+        <button class="btn" id="expXlsx">Excel workbook</button>
+        <button class="btn" id="expStamp">Stamp image</button>
+        <button class="btn" id="expCsv">Pebbles CSV</button>
+        <button class="btn" id="expSession">Session file</button>
+      </div>
+    </div>
+
+    <!-- ======================================================== 3 Calliper check -->
+    <div class="tab" id="tab-cal">
+      <p class="muted">Type calliper values for numbered pebbles (mm). Enter on b saves and moves to the next pebble.</p>
+      <div class="calrow">
+        <label>Pebble no.<input type="number" id="cId" value="1" inputmode="numeric" min="1" step="1" enterkeyhint="next"></label>
+        <label>a (mm)<input type="number" id="cA" inputmode="decimal" step="any" enterkeyhint="next"></label>
+        <label>b (mm)<input type="number" id="cB" inputmode="decimal" step="any" enterkeyhint="done"></label>
+        <button class="btn primary" id="cSave">Save</button>
+        <button class="btn" id="cDel">Delete</button>
+      </div>
+      <label class="btn small file ghost"><input type="file" id="importCal" accept=".csv,text/csv,text/plain"> Import calliper CSV (columns: id, a, b)…</label>
+      <pre class="out" id="valTxt">No calliper values yet.</pre>
+      <canvas id="valPlot" class="plot" height="200"></canvas>
+      <fieldset class="box">
+        <legend>Calibration (optional)</legend>
+        <div class="radios" id="calibRadios">
+          <label><input type="radio" name="calib" value="none" checked> No calibration (recommended unless a test shows a gain)</label>
+          <label><input type="radio" name="calib" value="ratio"> Ratio from these pebbles</label>
+          <label><input type="radio" name="calib" value="offset"> Offset from these pebbles</label>
+          <label><input type="radio" name="calib" value="profile"> Calibration profile (tab 4): <b id="activeProf">none</b></label>
+        </div>
+        <button class="btn small" id="addToProf">Add these pebbles to a profile…</button>
+      </fieldset>
+      <h3>Calliper values typed</h3>
+      <div id="calList" class="chips"></div>
+    </div>
+
+    <!-- ======================================================== 4 Calibration & batch -->
+    <div class="tab" id="tab-prof">
+      <h3>Calibration profile</h3>
+      <p class="muted">Collect calliper checks from several sites (same camera set-up and surface type) in one profile. With 3 or more sites the correction is tested on each site after fitting it on the others; it is recommended only if it lowers the error.</p>
+      <div class="grid3">
+        <select id="profSel"></select>
+        <button class="btn" id="profDel">Delete</button>
+      </div>
+      <div class="grid3">
+        <input type="text" id="profName" placeholder="new profile, e.g. Chel 2026, monopod 1.2 m, board">
+        <button class="btn" id="profNew">New</button>
+      </div>
+      <div class="row2 wrap">
+        <button class="btn" id="profAdd">Add this site's calliper pebbles</button>
+        <button class="btn primary" id="profUse">Use for measurements</button>
+        <button class="btn" id="profStop">Stop using</button>
+      </div>
+      <pre class="out" id="profTxt"></pre>
+      <div class="row2 wrap">
+        <button class="btn small" id="profExport">Share profile file</button>
+        <label class="btn small file"><input type="file" id="profImport" accept=".json,application/json"> Load profile file…</label>
+      </div>
+
+      <h3>Measure many photos</h3>
+      <p class="muted">Uses the surface type, “Pebbles are” and the scale chosen on tab 1 (sheet, saved camera setup or typed px/mm; not ruler taps), and the calibration in use. A <i>scales.csv</i> file (columns photo, px_per_mm) can give each photo its own scale. Writes one Excel workbook with a row per site and all pebbles, and the numbered stamp images.</p>
+      <label class="btn big file primary"><input type="file" id="batchPhotos" accept="image/*" multiple> Choose photos…</label>
+      <label class="btn small file ghost"><input type="file" id="batchScales" accept=".csv,text/csv,text/plain"> Optional scales.csv…</label>
+      <div class="muted small" id="batchScalesLbl"></div>
+      <div class="progress"><span class="bar" id="batchBar"></span></div>
+      <div class="muted small" id="batchLbl"></div>
+      <div class="row2 wrap hidden" id="batchOut">
+        <button class="btn primary" id="batchXlsx">Batch workbook</button>
+        <button class="btn" id="batchStamps">Stamp images (zip)</button>
+      </div>
+    </div>
+
+    <!-- ======================================================== Help -->
+    <div class="tab" id="tab-help">
+      <h3>How to use</h3>
+      <ol class="help">
+        <li><b>Open a photo</b> (tab 1), choose the surface type and set the scale: tap two points on a ruler, use a sheet of known size, a camera setup saved earlier, or type px/mm.</li>
+        <li><b>Measure.</b> Every pebble gets a number stamped on the photo in reading order (top-left to bottom-right), so the same pebbles can be found and marked on the bar. Tap a pebble to remove a wrong outline (tap again to restore). <b>+ Add missed pebble</b>: tap the two ends of its long axis a, then the two sides of its width b.</li>
+        <li><b>Calliper check</b> (tab 3): type the calliper a and b of numbered pebbles. Bias, error and the 95% limits of agreement update as you type. A calibration is estimated from these pairs, tested by leaving one pebble out at a time, and offered only if it helps by more than one point.</li>
+        <li><b>Export</b> (tab 2): an Excel workbook with live formulas (calliper values typed later in Excel update Summary and Validation), the numbered stamp image for marking pebbles, a CSV and a session file that reopens this measurement.</li>
+        <li><b>Calibration &amp; batch</b> (tab 4): pool calliper pebbles from several sites into a profile, tested site by site; measure many photos at once.</li>
+      </ol>
+      <h3>Good practice and limits</h3>
+      <ul class="help">
+        <li>Pebbles smaller than about 20 pixels across cannot be measured reliably; <i>Smallest pebble kept</i> sets the lower limit in mm.</li>
+        <li><i>Pebbles are: auto</i> decides from the centre of the photo whether pebbles are darker or brighter than the background; set it by hand for unusual surfaces (e.g. pale pebbles on dark sand).</li>
+        <li><i>Hole filling</i> (default about 4 mm) closes cracks and dark spots on pebbles; raise it if pebbles are cut into pieces, lower it if neighbouring pebbles join.</li>
+        <li>Values are number-based surface measurements of a and b in the photo plane; the short axis c is not measured. Hold the phone level, straight above the pebbles.</li>
+        <li>The packed-bed mode is experimental and not yet validated against calliper readings: check every outline.</li>
+        <li>Everything runs on the phone. No photo or result leaves it unless you share a file.</li>
+      </ul>
+      <h3>About</h3>
+      <p>PyGrain Mobile <span id="ver"></span>, the phone version of PyGrain Field 1.3 by Debarshi Ghosh (Dhupguri Girls' College, Jalpaiguri; University of North Bengal). Please cite the software (PyGrain 1.3.0, 2026) and the accompanying article (Ghosh et al., in revision, <i>Geological Journal</i>).</p>
+      <p class="muted small">Copyright © 2025–2026 Debarshi Ghosh. This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License (LICENSE file) for details.</p>
+      <p class="muted small" id="engineInfo"></p>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs" id="tabs">
+  <button data-tab="setup" class="on"><span>1</span>Photo &amp; scale</button>
+  <button data-tab="results"><span>2</span>Results</button>
+  <button data-tab="cal"><span>3</span>Calliper</button>
+  <button data-tab="prof"><span>4</span>Calib. &amp; batch</button>
+  <button data-tab="help"><span>?</span>Help</button>
+</nav>
+
+<div id="toast" class="toast hidden" role="status"></div>
+
+<script src="js/core.js"></script>
+<script src="js/pipeline.js"></script>
+<script src="js/exif.js"></script>
+<script src="js/xlsx.js"></script>
+<script src="js/app.js"></script>
+<script>
+  if ("serviceWorker" in navigator && location.protocol === "https:" && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
+    navigator.serviceWorker.register("sw.js").catch(function () {});
+  }
+</script>
+</body>
+</html>
